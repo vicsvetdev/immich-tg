@@ -202,7 +202,9 @@ Now upload a video to Immich. Within about `POLL_INTERVAL` it is logged as `New 
 
 ### Startup check failures
 
-Before it posts the started message, immich-tg checks its configuration and its access to Immich and Telegram, in the order below. The first failure is logged, and the process exits with status 1. Because of `restart: unless-stopped`, Docker keeps restarting it, so the same error repeats in the logs. Nothing reaches the Log Channel until every check passes. After fixing `.env`, run `docker compose up -d` to recreate the container. After fixing Immich or the channels, the next automatic restart picks up the fix, or run `docker compose restart immich-tg` to retry at once.
+Before it posts the started message, immich-tg checks its configuration and its access to Immich and Telegram, in the order below. If Immich is still starting (connection/DNS errors, timeouts, interrupted responses, or HTTP 5xx), it logs `waiting for Immich` and retries within the same process, waiting 1s, 2s, 4s, 8s, then at most 15s between attempts. Waiting continues until Immich is available or the service is stopped; a shutdown signal interrupts the wait cleanly. This works on host reboots without relying on Compose dependency ordering. No started message or video processing occurs until the checks pass; the Watch Start is set after the wait, so the existing no-catch-up behavior is unchanged.
+
+Permanent errors such as invalid credentials, missing permissions, unsupported Immich versions, malformed responses, HTTP 4xx, and Telegram check failures still exit with status 1. Because of `restart: unless-stopped`, Docker retries these failed startups, so the error repeats in the logs until corrected. Nothing reaches the Log Channel until every check passes. After fixing `.env`, run `docker compose up -d` to recreate the container. Immich availability problems recover automatically without a restart; for permanent check failures, the next automatic restart picks up the fix, or run `docker compose restart immich-tg` to retry at once.
 
 **The configuration is invalid.** The log line is `"msg":"invalid configuration"`, and its `error` field lists every bad variable at once:
 
@@ -217,7 +219,7 @@ Before it posts the started message, immich-tg checks its configuration and its 
 
 | `check` | Message | Cause and fix |
 |---|---|---|
-| `immich_version` | `Immich is not reachable at IMMICH_URL <url>: …` | Immich is down, or `IMMICH_URL` can't be reached from the container: use Immich's LAN address, not `localhost` or its container name. If the error ends in `decode response: …`, something answered but it isn't Immich's API: check that `IMMICH_URL` points at Immich's server port rather than another service or path. |
+| `immich_version` | `Immich is not reachable at IMMICH_URL <url>: …` | Transient connection failures appear with `waiting for Immich` and are retried. Use an address reachable from the container: a shared-network service name such as `http://immich-server:2283`, or Immich's reachable host address, not the bot container's `localhost`. If the error ends in `decode response: …`, something answered but it isn't Immich's API: check that `IMMICH_URL` points at Immich's server port rather than another service or path. |
 | `immich_version` | `could not read the server version of Immich at IMMICH_URL <url>: … HTTP <status> …` | Something answered with an error status. Check that `IMMICH_URL` points at Immich itself, with no extra path, and not at a proxy that blocks it. |
 | `immich_version` | `Immich v3.1.0 is not supported, immich-tg needs v3.2.0 or newer` | Upgrade Immich. |
 | `api_key_permissions` | `could not read the permissions of IMMICH_API_KEY: … HTTP 401 …` | The key is wrong, or it was deleted. Create a new one ([step 6](#6-create-a-scoped-api-key)). |

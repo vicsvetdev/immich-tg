@@ -132,14 +132,9 @@ func TestFailedStartupChecks(t *testing.T) {
 		wantTelegram []string
 	}{
 		{
-			name:  "Immich unreachable",
-			setup: func(h *harness) { h.env["IMMICH_URL"] = unreachableURL(h.t) },
-			want:  []string{"Immich is not reachable at IMMICH_URL", "connection refused"},
-		},
-		{
-			name:       "Immich version unavailable",
-			setup:      func(h *harness) { h.immich.Fail("GET "+pathVersion, http.StatusBadGateway, "") },
-			want:       []string{"could not read the server version of Immich at IMMICH_URL", "HTTP 502 Bad Gateway"},
+			name:       "Immich version endpoint missing",
+			setup:      func(h *harness) { h.immich.Fail("GET "+pathVersion, http.StatusNotFound, "") },
+			want:       []string{"could not read the server version of Immich at IMMICH_URL", "HTTP 404 Not Found"},
 			wantImmich: []string{pathVersion},
 		},
 		{
@@ -163,9 +158,9 @@ func TestFailedStartupChecks(t *testing.T) {
 		{
 			name: "Source User unavailable",
 			setup: func(h *harness) {
-				h.immich.Fail("GET "+pathUser, http.StatusInternalServerError, "Internal server error")
+				h.immich.Fail("GET "+pathUser, http.StatusNotFound, "User not found")
 			},
-			want:       []string{"could not resolve the Source User", "HTTP 500 Internal Server Error: Internal server error"},
+			want:       []string{"could not resolve the Source User", "HTTP 404 Not Found: User not found"},
 			wantImmich: []string{pathVersion, pathKey, pathUser},
 		},
 		{
