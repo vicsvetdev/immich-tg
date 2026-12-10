@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
 	"slices"
 	"strings"
+	"time"
 
+	"immich-tg/internal/clock"
 	"immich-tg/internal/config"
 	"immich-tg/internal/immich"
 	"immich-tg/internal/telegram"
@@ -32,6 +37,44 @@ func (e *checkError) Unwrap() error { return e.err }
 
 func checkFailed(check string, format string, args ...any) error {
 	return &checkError{check: check, err: fmt.Errorf(format, args...)}
+}
+
+// runChecksWhenReady waits out transient Immich startup failures. Permanent
+// configuration/authentication errors and Telegram errors still fail promptly.
+func runChecksWhenReady(ctx context.Context, cfg config.Config, im *immich.Client, tg *telegram.Client, c clock.Clock, log *slog.Logger) (immich.User, error) {
+	delay := time.Second
+	for {
+		if err := ctx.Err(); err != nil {
+			return immich.User{}, err
+		}
+		user, err := runChecks(ctx, cfg, im, tg)
+		if ctx.Err() != nil {
+			return immich.User{}, ctx.Err()
+		}
+		if err == nil || !transientImmichStartupError(err) {
+			return user, err
+		}
+		log.Warn("waiting for Immich", "retry_in", delay.String(), "error", err)
+		select {
+		case <-ctx.Done():
+			return immich.User{}, ctx.Err()
+		case <-c.After(delay):
+		}
+		delay = min(delay*2, 15*time.Second)
+	}
+}
+
+func transientImmichStartupError(err error) bool {
+	check, ok := errors.AsType[*checkError](err)
+	if !ok || (check.check != "immich_version" && check.check != "api_key_permissions" && check.check != "source_user") {
+		return false
+	}
+	if response, ok := errors.AsType[*immich.Error](err); ok {
+		return response.StatusCode >= 500 && response.StatusCode <= 599
+	}
+	_, network := errors.AsType[*net.OpError](err)
+	_, dns := errors.AsType[*net.DNSError](err)
+	return network || dns || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // runChecks runs the startup checks in order and stops at the first that

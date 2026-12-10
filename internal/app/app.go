@@ -82,7 +82,7 @@ func Main(ctx context.Context, getenv func(string) string, opts Options) int {
 		return ExitFailure
 	}
 
-	sourceUser, err := runChecks(ctx, cfg, im, tg)
+	sourceUser, err := runChecksWhenReady(ctx, cfg, im, tg, opts.Clock, log)
 	if err != nil {
 		check := "unknown"
 		if ce, ok := errors.AsType[*checkError](err); ok {

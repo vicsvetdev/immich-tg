@@ -38,8 +38,9 @@ type harness struct {
 	clock    *fakeClock
 	env      map[string]string
 	// location is the service's time zone, as TZ would set it.
-	location *time.Location
-	stdout   *syncBuffer
+	location   *time.Location
+	stdout     *syncBuffer
+	httpClient *http.Client
 
 	polls  chan chan<- struct{}
 	cancel context.CancelFunc
@@ -75,7 +76,7 @@ func (h *harness) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.exit = make(chan int, 1)
-	opts := app.Options{Stdout: h.stdout, Clock: h.clock, Location: h.location, Polls: h.polls}
+	opts := app.Options{Stdout: h.stdout, Clock: h.clock, Location: h.location, Polls: h.polls, HTTPClient: h.httpClient}
 	go func() { h.exit <- app.Main(ctx, h.getenv, opts) }()
 	h.t.Cleanup(func() {
 		cancel()
